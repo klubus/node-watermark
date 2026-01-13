@@ -1,8 +1,19 @@
 const Jimp = require('jimp');
 const inquirer = require('inquirer');
+const { existsSync } = require('node:fs');
 
-const addTextWatermarkToImage = async function (inputFile, outputFile, text) {
+const addTextWatermarkToImage = async function (
+  inputFile,
+  outputFile,
+  text,
+  addon
+) {
   const image = await Jimp.read(inputFile);
+
+  if (addon) {
+    applyAddon(image, addon);
+  }
+
   const font = await Jimp.loadFont(Jimp.FONT_SANS_32_BLACK);
   const textData = {
     text: text,
@@ -17,9 +28,15 @@ const addTextWatermarkToImage = async function (inputFile, outputFile, text) {
 const addImageWatermarkToImage = async function (
   inputFile,
   outputFile,
-  watermarkFile
+  watermarkFile,
+  addon
 ) {
   const image = await Jimp.read(inputFile);
+
+  if (addon) {
+    applyAddon(image, addon);
+  }
+
   const watermark = await Jimp.read(watermarkFile);
   const x = image.getWidth() / 2 - watermark.getWidth() / 2;
   const y = image.getHeight() / 2 - watermark.getHeight() / 2;
@@ -30,6 +47,25 @@ const addImageWatermarkToImage = async function (
   });
   await image.quality(100).writeAsync(outputFile);
 };
+
+const applyAddon = (image, addon) => {
+  switch (addon) {
+    case 'make image brighter':
+      image.brightness(0.3);
+      break;
+    case 'increase contrast':
+      image.contrast(0.75);
+      break;
+    case 'make image b&w':
+      image.greyscale();
+      break;
+    case 'invert image':
+      image.invert();
+      break;
+  }
+};
+
+let selectedAddon = null;
 
 const prepareOutputFilename = (filename) => {
   const [name, ext] = filename.split('.');
@@ -65,7 +101,34 @@ const startApp = async () => {
     },
   ]);
 
+  const answerAddon = await inquirer.prompt([
+    {
+      name: 'start',
+      message: 'Do you like to add something extra?',
+      type: 'confirm',
+    },
+  ]);
+  if (answerAddon.start) {
+    const optionsAddon = await inquirer.prompt([
+      {
+        name: 'option',
+        type: 'list',
+        choices: [
+          'make image brighter',
+          'increase contrast',
+          'make image b&w',
+          'invert image',
+        ],
+      },
+    ]);
+    selectedAddon = optionsAddon.option;
+  }
+
   if (options.watermarkType === 'Text watermark') {
+    if (!existsSync('./img/' + options.inputImage)) {
+      console.log('Something went wrong... Try again');
+      startApp();
+    }
     const text = await inquirer.prompt([
       {
         name: 'value',
@@ -74,11 +137,20 @@ const startApp = async () => {
       },
     ]);
     options.watermarkText = text.value;
-    addTextWatermarkToImage(
-      './img/' + options.inputImage,
-      './img/' + prepareOutputFilename(options.inputImage),
-      options.watermarkText
-    );
+
+    try {
+      await addTextWatermarkToImage(
+        './img/' + options.inputImage,
+        './img/' + prepareOutputFilename(options.inputImage),
+        options.watermarkText,
+        selectedAddon
+      );
+      console.log('Success');
+      startApp();
+    } catch (error) {
+      console.log('Something went wrong... Try again');
+      startApp();
+    }
   } else {
     const image = await inquirer.prompt([
       {
@@ -89,11 +161,25 @@ const startApp = async () => {
       },
     ]);
     options.watermarkImage = image.filename;
-    addImageWatermarkToImage(
-      './img/' + options.inputImage,
-      './img/' + prepareOutputFilename(options.inputImage),
-      './img/' + options.watermarkImage
-    );
+
+    if (!existsSync('./img/' + options.watermarkImage)) {
+      console.log('Something went wrong... Try again');
+      startApp();
+    }
+
+    try {
+      await addImageWatermarkToImage(
+        './img/' + options.inputImage,
+        './img/' + prepareOutputFilename(options.inputImage),
+        './img/' + options.watermarkImage,
+        selectedAddon
+      );
+      console.log('Success');
+      startApp();
+    } catch (error) {
+      console.log('Something went wrong... Try again');
+      startApp();
+    }
   }
 };
 
